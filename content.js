@@ -597,6 +597,8 @@ for e in conn.entries:
 <ul><li>Keep two <strong>break-glass</strong> (emergency access) accounts: cloud-only, excluded from most policies, with long random credentials or FIDO2 keys stored securely, and alert on every use.</li>
 <li>Roll out new policies in <strong>report-only</strong> mode first and read the impact.</li>
 <li>Use the What If tool to test a user and app combination.</li></ul>
+<p>Try it below: change the sign-in and watch which policies apply.</p>
+<div data-widget="cawhatif"></div>
 `,
         keypoints: ["Signals → decision → enforcement on every sign-in", "Block legacy auth", "Phishing-resistant MFA for admins", "Two monitored break-glass accounts", "Report-only before enforce"],
         quiz: [
@@ -850,6 +852,8 @@ for e in conn.entries:
 <li>Then an identity-based or resource-based <strong>Allow</strong> is needed.</li></ol>
 <h3>Least-privilege tooling</h3>
 <p>IAM Access Analyzer finds resources shared outside your account and generates policies from CloudTrail activity. "Last accessed" data shows unused permissions to remove.</p>
+<h3>Practise the evaluation logic</h3>
+<div data-widget="awspolicy"></div>
 `,
         keypoints: ["Root: MFA, no keys, no daily use", "Prefer roles and Identity Center over IAM users", "Explicit deny > allow > implicit deny", "SCPs and boundaries filter, never grant"],
         quiz: [
