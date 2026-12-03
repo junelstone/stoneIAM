@@ -195,13 +195,13 @@
   /* ---------------- chrome ---------------- */
   function renderChrome() {
     const r = location.hash.slice(1) || "today"; const base = r.split("-")[0];
-    const MORE = ["interview", "certs", "glossary", "notes", "plan", "sources", "more"];
+    const MORE = ["interview", "certs", "glossary", "notes", "plan", "sources", "more", "privacy", "terms"];
     const cur = (k) => (k === base || (k === "path" && (base === "item" || base === "stage")) || (k === "more" && MORE.includes(base) && !TABS.includes(base)) ? ' aria-current="page"' : "");
     const due = dueCards().length;
     $("#nav").innerHTML = NAV.map(([k, n]) => `<a href="#${k}"${cur(k)}>${I[k]}<span>${n}</span>${k === "review" && due ? `<span class="badge">${due}</span>` : ""}</a>`).join("");
     $("#tabbar").innerHTML = TABS.map((k) => `<a href="#${k}"${cur(k)}>${I[k]}<span>${k === "more" ? "More" : NAV.find((n) => n[0] === k)[1].split(" ")[0]}</span></a>`).join("");
     const lv = level();
-    $("#railfoot").innerHTML = `<div class="eyebrow" style="margin-bottom:6px">Your title</div><div style="font-weight:600;color:var(--ink)">${esc(lv.name)}</div><div class="num">${st.xp} XP${lv.next ? ` · ${lv.need} to ${esc(lv.next)}` : ""}</div>`;
+    $("#railfoot").innerHTML = `<div class="eyebrow" style="margin-bottom:6px">Your title</div><div style="font-weight:600;color:var(--ink)">${esc(lv.name)}</div><div class="num">${st.xp} XP${lv.next ? ` · ${lv.need} to ${esc(lv.next)}` : ""}</div><div class="row" style="gap:10px;margin-top:10px;font-size:.78rem"><a href="#privacy">Privacy</a><a href="#terms">Terms</a></div>`;
   }
   const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
   function applyTheme() { if (st.theme) document.documentElement.setAttribute("data-theme", st.theme); }
@@ -314,7 +314,8 @@
     return `<section class="card raised stack" style="border-color:var(--accent)" aria-labelledby="su-h"><h2 id="su-h">Set your daily pace</h2>
       <p class="muted" style="margin:0">Pick how much time you can give each day. The plan, the pace check and your finish date all follow from this. You can change it any time.</p>
       ${paceControls()}
-      <div class="row"><button class="btn primary" id="su-go">Start my plan</button><span class="muted" style="font-size:.85rem" id="su-est"></span></div></section>`;
+      <div class="row"><button class="btn primary" id="su-go">Start my plan</button><span class="muted" style="font-size:.85rem" id="su-est"></span></div>
+      <p class="muted" style="margin:0;font-size:.82rem">For learners 16+. Your progress is saved only on this device. By continuing you accept the <a href="#terms">Terms of Use</a> and <a href="#privacy">Privacy Policy</a>.</p></section>`;
   }
   function paceControls() {
     return `<div class="grid g3">
@@ -484,7 +485,7 @@
     const a = it.ref, isCap = it.type === "capstone", list = isCap ? a.milestones : a.steps, chk = st.checks[it.id] || {};
     const extra = isCap ? a.rubric : a.deliverables;
     const lab = C.labs.filter((l) => l.stage === it.sn);
-    return `<section class="card prose"><p style="font-size:1.02rem">${esc(a.brief)}</p>${isCap ? `<p class="muted">Capstones are the gate to the next stage. Expect to spread this over several sessions; tick milestones as you go and your progress is kept.</p>` : ""}
+    return `<section class="card prose"><p style="font-size:1.02rem">${esc(a.brief)}</p>${isCap ? `${LAB_WARN}<p class="muted">Capstones are the gate to the next stage. Expect to spread this over several sessions; tick milestones as you go and your progress is kept.</p>` : ""}
       ${lab.length ? `<p class="muted">Matching labs: ${lab.map((l) => `<a href="#labs">${esc(l.title)}</a>`).join(", ")}</p>` : ""}</section>
       ${a.interactive === "review" ? reviewHTML() : ""}
       <div class="grid g2"><section class="card stack"><h2>${isCap ? "Milestones" : "Steps"}</h2><div>${list.map((x, k) => checkRow(it.id, "m" + k, x, chk)).join("")}</div></section>
@@ -658,7 +659,8 @@
   /* ----- more (phone menu) ----- */
   V.more = function () {
     let html = topbar("More", "Everything in StoneIAM");
-    html += `<div class="stack" style="gap:8px">${NAV.filter((n) => !["today", "path", "review", "labs"].includes(n[0])).map(([k, n]) => `<a class="mitem" href="#${k}"><span class="ico" style="background:var(--accent-soft);color:var(--accent)"><span style="width:20px;height:20px;display:block">${I[k]}</span></span><span class="t"><b>${esc(n)}</b></span><span class="muted">›</span></a>`).join("")}</div>`;
+    html += `<div class="stack" style="gap:8px">${NAV.filter((n) => !["today", "path", "review", "labs"].includes(n[0])).map(([k, n]) => `<a class="mitem" href="#${k}"><span class="ico" style="background:var(--accent-soft);color:var(--accent)"><span style="width:20px;height:20px;display:block">${I[k]}</span></span><span class="t"><b>${esc(n)}</b></span><span class="muted">›</span></a>`).join("")}</div>
+      <div class="row" style="gap:14px;font-size:.9rem"><a href="#privacy">Privacy Policy</a><a href="#terms">Terms of Use</a></div>`;
     $("#view").innerHTML = html;
   };
 
@@ -751,7 +753,7 @@
   /* ----- labs ----- */
   V.labs = function () {
     let html = topbar("Hands-on labs", "Build it to know it");
-    html += `<p class="muted read" style="margin:0">Each lab is free or has a free tier. Never use real company data or production tenants. Ticked steps are saved on this device. Labs feed straight into the stage capstones.</p>`;
+    html += `<p class="muted read" style="margin:0">Each lab is free or has a free tier. Never use real company data or production tenants. Ticked steps are saved on this device. Labs feed straight into the stage capstones.</p>` + LAB_WARN;
     html += `<div class="grid g2">${C.labs.map((l) => { const ch = st.labs[l.id] || {}; const n = l.steps.filter((_, k) => ch[k]).length; const s = STAGES[l.stage - 1];
       return `<section class="card stack" style="border-top:4px solid ${COLORS[s.id]}"><div class="row"><span class="eyebrow">Stage ${l.stage}</span><span class="spacer"></span><span class="chip ${n === l.steps.length ? "good" : ""}">${n}/${l.steps.length}</span></div>
         <h2>${esc(l.title)}</h2><p class="muted" style="margin:0">${esc(l.what)}</p><div class="row"><span class="chip">${esc(l.time)}</span><span class="chip">${esc(l.cost)}</span></div>
@@ -827,13 +829,24 @@
   /* ----- sources ----- */
   V.sources = function () {
     let html = topbar("Sources & further reading", "Cited, not copied");
-    html += `<p class="muted read" style="margin:0">The lessons in this app are original writing. These are the roadmap sources you started from, plus the primary standards worth reading as you go deeper.</p>`;
+    html += `<p class="muted read" style="margin:0">The lessons in this app are original writing. Linked pages are third-party sites we don't control. These are the roadmap sources you started from, plus the primary standards worth reading as you go deeper.</p>`;
     html += `<section class="stack"><h2>Your roadmap sources</h2><div class="grid g2">${C.sources.map((s) => `<a class="lnk" href="${esc(s.u)}" target="_blank" rel="noopener"><b>${esc(s.t)}</b><small>${esc(s.d)} · ${esc(new URL(s.u).hostname.replace("www.", ""))}</small></a>`).join("")}</div></section>`;
-    html += `<section class="card stack"><h2>Privacy and trademarks</h2><p style="margin:0">Your progress, notes and check-ins are stored only in this browser on this device. Nothing is sent to a server, and there are no accounts, cookies for tracking, or analytics.</p>
+    html += `<section class="card stack"><h2>Privacy and trademarks</h2><p style="margin:0">Your progress, notes and check-ins are stored only in this browser on this device and are never sent to us. Our host, Netlify, sees standard request logs (such as your IP address) when your browser loads the app. There are no accounts, cookies, analytics or ads. Read the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Use</a>.</p>
       <p class="muted" style="margin:0">StoneIAM is an independent study tool. It is not affiliated with or endorsed by CompTIA, Microsoft, Okta, CyberArk, SailPoint, IDPro, AWS, Google or any other vendor named here. Product and certification names are trademarks of their owners.</p></section>`;
     html += `<section class="stack"><h2>Standards and specifications</h2><div class="grid g3">${C.standards.map((s) => `<a class="lnk" href="${esc(s.u)}" target="_blank" rel="noopener"><b>${esc(s.t)}</b><small>${esc(new URL(s.u).hostname)}</small></a>`).join("")}</div></section>`;
     $("#view").innerHTML = html;
   };
+
+  /* ----- legal pages ----- */
+  const L = window.IAM_LEGAL || null;
+  function legalView(title, html) {
+    let out = topbar(title, "Last updated " + (L ? L.updated : ""));
+    out += `<article class="card prose">${html}</article><p class="muted" style="margin:0;font-size:.85rem">See also: <a href="#privacy">Privacy Policy</a> · <a href="#terms">Terms of Use</a> · <a href="#sources">Sources</a></p>`;
+    $("#view").innerHTML = out;
+  }
+  V.privacy = () => legalView("Privacy Policy", L ? L.privacy : "<p>Privacy policy unavailable.</p>");
+  V.terms = () => legalView("Terms of Use", L ? L.terms : "<p>Terms unavailable.</p>");
+  const LAB_WARN = `<div class="callout" style="margin:0"><strong>Before you start a lab:</strong> use your own free or trial accounts, set a billing alert and delete what you create when you finish. Cloud providers can charge your card if you go past free limits. Never practise on an employer's or client's systems, or with real personal data, without written permission. See the <a href="#terms">Terms of Use</a>.</div>`;
 
   /* ---------------- router ---------------- */
   function route() {
@@ -845,6 +858,7 @@
     else if (V[h]) V[h]();
     else V.today();
     const v = $("#view"); animateBars(v);
+    v.insertAdjacentHTML("beforeend", `<footer class="foot muted"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="#sources">Sources</a><span>Independent study tool, not affiliated with any vendor named. Progress stays on this device.</span></footer>`);
     if (!h.startsWith("item-")) window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
