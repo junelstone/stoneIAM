@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>StoneIAM Academy</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<meta name="theme-color" content="#0C7C77">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="description" content="A daily-paced Identity and Access Management course: lessons, quizzes, flashcards, labs, assignments and capstones.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Sora:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="fonts/fonts.css">
 <style>
 /* Layout: app shell. Left rail of destinations on wide screens, bottom tab bar on phones.
    Content column caps near 70ch for reading; the path map uses the full width. */
@@ -281,10 +282,29 @@ textarea{min-height:110px;resize:vertical;line-height:1.5}
 .lnk b{color:var(--ink);font-weight:600}
 .lnk small{color:var(--muted)}
 
+.cmd{display:flex;gap:8px;align-items:flex-start;margin:2px 0 8px 32px;min-width:0}
+.cmd pre{flex:1;min-width:0;margin:0;white-space:pre-wrap;word-break:break-all;font-size:.78rem;padding:8px 10px}
+.check span{min-width:0;overflow-wrap:anywhere}
+.sim{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--surface-2);margin:0 0 1em}
+.simgrid{display:flex;flex-direction:column;gap:8px}
+.simrow{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.simrow > span{font-weight:600;font-size:.88rem}
+.sim .seg button{padding:6px 10px;font-size:.8rem}
+.trace{margin:0;padding-left:1.2em;font-size:.88rem}
+.trace li{margin:.2em 0}
+.skip{position:absolute;left:-999px;top:8px;z-index:100;background:var(--accent);color:var(--accent-ink);padding:8px 12px;border-radius:8px;font-weight:600}
+.skip:focus{left:16px}
+details.iv summary::-webkit-details-marker{display:none}
+details.iv summary{list-style:none}
+@media (max-width:620px){.cmd{margin-left:0}}
+.foot{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:.8rem;padding-top:14px;border-top:1px solid var(--line);margin-top:8px}
+.foot a{color:var(--muted)}
+.foot span{flex-basis:100%}
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
+<a class="skip" href="#view">Skip to content</a>
 <div class="shell">
   <aside class="rail" aria-label="Main">
     <div class="brand">
@@ -294,13 +314,15 @@ textarea{min-height:110px;resize:vertical;line-height:1.5}
     <nav class="nav" id="nav"></nav>
     <div class="rail-foot muted" id="railfoot"></div>
   </aside>
-  <main class="main"><div class="wrap" id="view"><p class="muted">Loading your course…</p></div></main>
+  <main class="main"><div class="wrap" id="view" tabindex="-1"><p class="muted">Loading your course…</p></div></main>
 </div>
 <nav class="tabbar" id="tabbar" aria-label="Main"></nav>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <div id="modalroot"></div>
 
 <script src="content.js"></script>
+<script src="extras.js"></script>
+<script src="legal.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

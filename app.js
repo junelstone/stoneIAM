@@ -1,7 +1,8 @@
 /* StoneIAM Academy app logic. Vanilla JS, no build step. Progress lives in this browser's localStorage. */
 (function () {
   "use strict";
-  const C = window.IAM;
+  const C = window.IAM; const X = window.IAM_EXTRA || { interview: [] };
+  const IN_FRAME = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const KEY = "stoneiam-progress-v1";
   const $ = (s, el = document) => el.querySelector(s);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,7 +19,7 @@
   const blank = () => ({
     v: 1, setup: false, start: today(), minutes: 45, days: 6,
     done: {}, xp: 0, quiz: {}, feyn: {}, notes: {}, checks: {}, reflect: {}, review: {}, reviewGraded: false,
-    cards: {}, newToday: { d: "", n: 0 }, activity: {}, log: {}, frontierSeen: 0, labs: {}, certs: {}, celebrated: {}
+    cards: {}, newToday: { d: "", n: 0 }, activity: {}, log: {}, frontierSeen: 0, labs: {}, certs: {}, celebrated: {}, mistakes: {}, proof: {}, replan: null, focus: {}, theme: "", iv: {}, remind: "19:00"
   });
   let st = blank();
   try { const raw = localStorage.getItem(KEY); if (raw) st = Object.assign(blank(), JSON.parse(raw)); } catch (e) { /* storage blocked: run in memory */ }
@@ -54,9 +55,11 @@
   /* ---------------- schedule & pace ---------------- */
   const isStudyDay = (s) => { const w = parse(s).getDay(); if (st.days >= 7) return true; if (st.days === 6) return w !== 0; return w !== 0 && w !== 6; };
   function schedule() {
-    const days = []; let d = st.start; while (!isStudyDay(d)) d = addDays(d, 1);
+    const days = []; const rp = st.replan; let d = rp ? rp.date : st.start; while (!isStudyDay(d)) d = addDays(d, 1);
+    const skip = rp ? new Set(rp.skip) : new Set();
     let cur = { date: d, used: 0, parts: [] }; const B = st.minutes;
     ITEMS.forEach((it) => {
+      if (skip.has(it.id)) return;
       let rem = it.min; const parts = Math.ceil(it.min / B) || 1; let p = 0;
       while (rem > 0) {
         if (cur.used >= B) { days.push(cur); d = addDays(cur.date, 1); while (!isStudyDay(d)) d = addDays(d, 1); cur = { date: d, used: 0, parts: [] }; }
@@ -68,12 +71,18 @@
   }
   function pace() {
     const sch = schedule(), t = today();
-    let planned = 0; sch.forEach((d) => { if (d.date <= t) planned += d.used; });
+    let planned = st.replan ? st.replan.base : 0, todayMin = 0;
+    sch.forEach((d) => { if (d.date < t) planned += d.used; else if (d.date === t) todayMin = d.used; });
     const done = ITEMS.filter((x) => isDone(x.id)).reduce((a, b) => a + b.min, 0);
     const delta = (done - planned) / st.minutes;
     let left = TOTAL_MIN - done, d = t, n = 0;
     while (left > 0 && n < 2000) { if (isStudyDay(d)) left -= st.minutes; if (left > 0) d = addDays(d, 1); n++; }
-    return { planned, done, delta, finish: d, planEnd: sch[sch.length - 1].date, sch };
+    return { planned, done, delta, todayMin, finish: d, planEnd: sch[sch.length - 1].date, sch };
+  }
+  function replan() {
+    const t = today(); const skip = ITEMS.filter((x) => isDone(x.id)).map((x) => x.id);
+    st.replan = { date: t, skip, base: ITEMS.filter((x) => isDone(x.id)).reduce((a, b) => a + b.min, 0) };
+    save(); toast("Plan rebuilt from today. Finished work is kept.");
   }
   function nextUp() {
     const out = []; let budget = st.minutes;
@@ -90,7 +99,19 @@
 
   /* ---------------- flashcards ---------------- */
   const INTERVALS = [0, 1, 2, 4, 8, 16, 32];
-  const cardsUnlocked = () => ALLCARDS.filter((c) => isDone(c.lesson));
+  const mistakeCards = () => Object.keys(st.mistakes).map((id) => Object.assign({ id, mistake: true }, st.mistakes[id]));
+  const cardsUnlocked = () => ALLCARDS.filter((c) => isDone(c.lesson)).concat(mistakeCards());
+  function addMistake(lessonId, stageId, n, q) {
+    const id = "mq-" + lessonId + "-" + n; const ex = st.cards[id];
+    st.mistakes[id] = { lesson: lessonId, stage: stageId, f: q.q, b: q.o[q.a] + ". " + q.why };
+    if (ex) { ex.box = 1; ex.due = today(); }
+  }
+  function weakTopics() {
+    const out = {};
+    STAGES.forEach((s) => s.lessons.forEach((l) => { const q = st.quiz[l.id]; if (q && q.s < q.t) out[l.id] = (out[l.id] || 0) + (q.t - q.s); }));
+    mistakeCards().forEach((c) => { const cs = st.cards[c.id]; if (!cs || cs.box < 3) out[c.lesson] = (out[c.lesson] || 0) + 1; });
+    return Object.entries(out).sort((a, b) => b[1] - a[1]).map((e) => e[0]).filter((id) => IDX[id] !== undefined);
+  }
   function dueCards() {
     const t = today(); if (st.newToday.d !== t) st.newToday = { d: t, n: 0 };
     const seen = [], fresh = [];
@@ -108,12 +129,17 @@
     glossary: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
     plan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
     sources: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+    interview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/></svg>',
+    notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h6"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+    sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
     flame: '<svg viewBox="0 0 24 24"><path fill="var(--warn)" d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>',
     star: '<svg viewBox="0 0 24 24"><path fill="var(--gold)" d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg>',
     key: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"><circle cx="8" cy="9" r="4.5"/><path d="M11.5 12l8 8m-3-3l2-2m-4.5-.5l1.8-1.8"/></svg>'
   };
-  const NAV = [["today", "Today"], ["path", "Path"], ["review", "Flashcards"], ["labs", "Labs"], ["certs", "Certifications"], ["glossary", "Glossary"], ["plan", "Pace & backup"], ["sources", "Sources"]];
-  const TABS = ["today", "path", "review", "labs", "plan"];
+  const NAV = [["today", "Today"], ["path", "Path"], ["review", "Flashcards"], ["interview", "Interview drill"], ["labs", "Labs"], ["certs", "Certifications"], ["glossary", "Glossary"], ["notes", "My notes"], ["plan", "Pace & backup"], ["sources", "Sources"]];
+  const TABS = ["today", "path", "review", "labs", "more"];
 
   /* ---------------- UI helpers ---------------- */
   function toast(html) {
@@ -169,17 +195,22 @@
   /* ---------------- chrome ---------------- */
   function renderChrome() {
     const r = location.hash.slice(1) || "today"; const base = r.split("-")[0];
-    const cur = (k) => (k === base || (k === "path" && (base === "item" || base === "stage")) ? ' aria-current="page"' : "");
+    const MORE = ["interview", "certs", "glossary", "notes", "plan", "sources", "more", "privacy", "terms"];
+    const cur = (k) => (k === base || (k === "path" && (base === "item" || base === "stage")) || (k === "more" && MORE.includes(base) && !TABS.includes(base)) ? ' aria-current="page"' : "");
     const due = dueCards().length;
     $("#nav").innerHTML = NAV.map(([k, n]) => `<a href="#${k}"${cur(k)}>${I[k]}<span>${n}</span>${k === "review" && due ? `<span class="badge">${due}</span>` : ""}</a>`).join("");
-    $("#tabbar").innerHTML = TABS.map((k) => `<a href="#${k}"${cur(k)}>${I[k]}<span>${NAV.find((n) => n[0] === k)[1].split(" ")[0]}</span></a>`).join("");
+    $("#tabbar").innerHTML = TABS.map((k) => `<a href="#${k}"${cur(k)}>${I[k]}<span>${k === "more" ? "More" : NAV.find((n) => n[0] === k)[1].split(" ")[0]}</span></a>`).join("");
     const lv = level();
-    $("#railfoot").innerHTML = `<div class="eyebrow" style="margin-bottom:6px">Your title</div><div style="font-weight:600;color:var(--ink)">${esc(lv.name)}</div><div class="num">${st.xp} XP${lv.next ? ` · ${lv.need} to ${esc(lv.next)}` : ""}</div>`;
+    $("#railfoot").innerHTML = `<div class="eyebrow" style="margin-bottom:6px">Your title</div><div style="font-weight:600;color:var(--ink)">${esc(lv.name)}</div><div class="num">${st.xp} XP${lv.next ? ` · ${lv.need} to ${esc(lv.next)}` : ""}</div><div class="row" style="gap:10px;margin-top:10px;font-size:.78rem"><a href="#privacy">Privacy</a><a href="#terms">Terms</a></div>`;
   }
+  const isDark = () => { const t = document.documentElement.getAttribute("data-theme"); return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
+  function applyTheme() { if (st.theme) document.documentElement.setAttribute("data-theme", st.theme); }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-theme-toggle]"); if (!b) return; st.theme = isDark() ? "light" : "dark"; save(); applyTheme(); b.innerHTML = isDark() ? I.sun : I.moon; });
   function topbar(title, sub) {
     const lv = level(), sk = streak();
     return `<div class="topbar"><div class="stack" style="gap:4px;min-width:0">${sub ? `<span class="eyebrow">${sub}</span>` : ""}<h1>${title}</h1></div>
       <div class="stats"><span class="stat" title="Days in a row with study activity">${I.flame}<span class="num">${sk}</span> day${sk === 1 ? "" : "s"}</span>
+      <button type="button" class="stat" data-theme-toggle aria-label="Switch light or dark mode" style="cursor:pointer;padding:6px 10px">${isDark() ? I.sun : I.moon}</button>
       <span class="stat" title="${esc(lv.name)}">${I.star}<span class="num">${st.xp}</span> XP <span class="xpbar"><i data-w="${Math.round(lv.pct * 100)}%" style="width:0"></i></span></span></div></div>`;
   }
 
@@ -199,21 +230,22 @@
       <section class="card raised mission" aria-labelledby="m-h">
         <div class="row"><h2 id="m-h">Today's mission</h2><span class="spacer"></span><span class="chip">${st.minutes} min budget</span></div>
         ${up.length ? up.map((it) => missionRow(it)).join("") : `<p>You have finished every lesson, assignment and capstone. Keep your memory sharp with flashcards and a lab rebuild.</p>`}
-        <a class="mitem" href="#review"><span class="ico" style="background:var(--gold);color:#1b1400"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="14" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg></span><span class="t"><b>Flashcard review</b><small>${due ? `${due} card${due === 1 ? "" : "s"} due · about ${Math.max(2, Math.round(due * 0.4))} min` : cardsUnlocked().length ? "All caught up for today" : "Cards unlock as you finish lessons"}</small></span><span class="chip ${due ? "gold" : "good"}">${due ? "Due" : "Done"}</span></a>
+        <a class="mitem" href="#review"><span class="ico" style="background:var(--gold);color:#1b1400"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="14" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/></svg></span><span class="t"><b>Flashcard review</b><small>${due ? `${due} card${due === 1 ? "" : "s"} due · about ${Math.max(2, Math.round(due * 0.4))} min` : cardsUnlocked().length ? "All caught up for today" : "Cards unlock as you finish lessons"}</small></span>${due ? '<span class="chip gold">Due</span>' : cardsUnlocked().length ? '<span class="chip good">Done</span>' : '<span class="chip">Locked</span>'}</a>
       </section>
       <section class="card stack" aria-labelledby="p-h">
         <h2 id="p-h">Pace check</h2>
         <div class="pace"><strong class="num">${Math.round(pctDone * 100)}%</strong><span class="chip ${deltaTxt[1]}">${deltaTxt[0]}</span></div>
         <div class="meter" title="Filled: done. Line: where your plan expects you today."><i data-w="${(pctDone * 100).toFixed(1)}%" style="width:0"></i><b style="left:${(pctPlan * 100).toFixed(1)}%"></b></div>
-        <div class="muted" style="font-size:.88rem">Plan expects ${Math.round(pctPlan * 100)}% by today. At ${st.minutes} min a day, ${st.days} days a week, you finish around <strong style="color:var(--ink)">${fmt(p.finish, { month: "long", day: "numeric", year: "numeric" })}</strong>.</div>
-        <div class="track4">${STAGES.map((s) => `<div><div class="bar"><i data-w="${Math.round(stagePct(s.id) * 100)}%" style="background:${COLORS[s.id]}"></i></div><small>${s.n}. ${esc(s.title)}</small></div>`).join("")}</div>
+        <div class="row" style="gap:8px"><span class="chip">${p.todayMin ? `Today's plan: ${p.todayMin} min` : isStudyDay(t) ? "Nothing scheduled today" : "Rest day"}</span>${p.delta <= -1 ? '<button class="btn sm" id="replan">Replan from today</button>' : ""}</div>
+        <div class="muted" style="font-size:.88rem">By the end of yesterday your plan expected ${Math.round(pctPlan * 100)}%. At ${st.minutes} min a day, ${st.days} days a week, you finish around <strong style="color:var(--ink)">${fmt(p.finish, { month: "long", day: "numeric", year: "numeric" })}</strong>.</div>
+        <div class="track4">${STAGES.map((s) => `<div><div class="bar"><i data-w="${Math.round(stagePct(s.id) * 100)}%" style="background:${COLORS[s.id]}"></i></div><small title="${esc(s.title)}">Stage ${s.n} · ${Math.round(stagePct(s.id) * 100)}%</small></div>`).join("")}</div>
       </section></div>`;
 
     html += `<div class="grid g2">
       <section class="card stack" aria-labelledby="c-h">
         <div class="row"><h2 id="c-h">Daily progress check</h2><span class="spacer"></span>${log ? '<span class="chip good">Checked in</span>' : '<span class="chip warn">Not yet today</span>'}</div>
         <p class="muted" style="margin:0;font-size:.9rem">Two minutes at the end of each session. Rating your confidence tells you what to revisit; writing one sentence locks it in.</p>
-        <label class="f" for="ci-min">Minutes studied today<input id="ci-min" type="number" min="0" max="600" value="${log ? log.min : st.minutes}"></label>
+        <label class="f" for="ci-min">Minutes studied today<input id="ci-min" type="number" min="0" max="600" value="${log ? log.min : (st.focus[t] || st.minutes)}"></label>
         <div class="f" style="display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:.88rem">How confident do you feel about today's topic?
           <div class="seg" id="ci-conf" role="group" aria-label="Confidence">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-v="${n}" aria-pressed="${log && log.conf === n}">${["Lost", "Shaky", "OK", "Good", "Solid"][n - 1]}</button>`).join("")}</div></div>
         <label class="f" for="ci-note">One thing I learned, in my own words<textarea id="ci-note" style="min-height:70px" placeholder="e.g. PKCE stops a stolen authorization code from being redeemed.">${log ? esc(log.note) : ""}</textarea></label>
@@ -228,6 +260,20 @@
         <div class="heat" aria-label="Study activity heatmap">${"<span style='visibility:hidden'></span>".repeat(pad)}${days.map((d) => `<span data-l="${activeLevel(d)}" class="${d === t ? "today" : ""}" title="${fmt(d)}"></span>`).join("")}</div>
       </section></div>`;
 
+    const weak = weakTopics().slice(0, 4);
+    const wk = []; for (let i = 6; i >= 0; i--) wk.push(addDays(t, -i));
+    const wMin = wk.reduce((a, d) => a + (st.log[d] ? st.log[d].min : st.focus[d] || 0), 0);
+    const wItems = Object.values(st.done).filter((d) => d >= wk[0]).length;
+    const wCards = wk.reduce((a, d) => a + ((st.activity[d] || {}).cards || 0), 0);
+    const confs = wk.map((d) => st.log[d] && st.log[d].conf).filter(Boolean);
+    const wDays = wk.filter((d) => st.activity[d]).length;
+    html += `<div class="grid g2">
+      <section class="card stack" aria-labelledby="wk-h"><h2 id="wk-h">Last 7 days</h2>
+        <div class="grid g2" style="gap:10px">${[[wMin, "minutes studied"], [wItems, "steps completed"], [wCards, "cards reviewed"], [confs.length ? (confs.reduce((a, b) => a + b, 0) / confs.length).toFixed(1) + "/5" : "–", "average confidence"]].map((x) => `<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px"><div class="num" style="font:700 1.4rem var(--f-display)">${x[0]}</div><div class="muted" style="font-size:.8rem">${x[1]}</div></div>`).join("")}</div>
+        <p class="muted" style="margin:0;font-size:.88rem">You studied on ${wDays} of the last 7 days.${wDays >= 5 ? " Great rhythm." : " Aim for at least 5."}</p></section>
+      <section class="card stack" aria-labelledby="wt-h"><h2 id="wt-h">Weak spots</h2>
+        ${weak.length ? `<p class="muted" style="margin:0;font-size:.88rem">Lessons where you missed quiz questions. Every miss is now an extra flashcard.</p><div class="stack" style="gap:6px">${weak.map((id) => { const it = ITEMS[IDX[id]]; return `<a class="mitem" href="#item-${id}" style="padding:9px 12px"><span class="ico" style="background:${COLORS[it.stage]};width:30px;height:30px;font-size:.72rem">${it.short}</span><span class="t"><b>${esc(it.title)}</b></span><span class="chip warn">Revisit</span></a>`; }).join("")}</div>` : `<p class="muted" style="margin:0">No weak spots yet. Questions you get wrong in quizzes show up here and come back as flashcards.</p>`}
+      </section></div>`;
     html += `<section class="stack" aria-labelledby="w-h"><div class="row"><h2 id="w-h">This week's plan</h2><span class="spacer"></span><a href="#plan" class="btn sm">Change pace</a></div>${weekPlan(p.sch)}</section>`;
     html += `<section class="card stack"><h2>How to learn this fast</h2><div class="grid g3">
       <div><h3>Preview, read, recall</h3><p class="muted" style="margin:.3em 0 0">Skim the key points first, read the lesson, then close it and write the idea in the "explain it" box before the quiz.</p></div>
@@ -247,6 +293,7 @@
       save(); renderChrome(); V.today();
     });
     bindTimer();
+    const rb = $("#replan"); rb && rb.addEventListener("click", () => { replan(); V.today(); });
   };
   function missionRow(it) {
     const s = stageOf(it.stage);
@@ -267,7 +314,8 @@
     return `<section class="card raised stack" style="border-color:var(--accent)" aria-labelledby="su-h"><h2 id="su-h">Set your daily pace</h2>
       <p class="muted" style="margin:0">Pick how much time you can give each day. The plan, the pace check and your finish date all follow from this. You can change it any time.</p>
       ${paceControls()}
-      <div class="row"><button class="btn primary" id="su-go">Start my plan</button><span class="muted" style="font-size:.85rem" id="su-est"></span></div></section>`;
+      <div class="row"><button class="btn primary" id="su-go">Start my plan</button><span class="muted" style="font-size:.85rem" id="su-est"></span></div>
+      <p class="muted" style="margin:0;font-size:.82rem">For learners 16+. Your progress is saved only on this device. By continuing you accept the <a href="#terms">Terms of Use</a> and <a href="#privacy">Privacy Policy</a>.</p></section>`;
   }
   function paceControls() {
     return `<div class="grid g3">
@@ -399,7 +447,8 @@
   function lessonView(it, locked) {
     const l = it.ref, q = st.quiz[l.id];
     return `<section class="card stack"><span class="eyebrow">Preview: key points</span><div class="kp">${l.keypoints.map((k) => `<span>${esc(k)}</span>`).join("")}</div></section>
-      <article class="card prose">${l.body}</article>
+      ${"speechSynthesis" in window ? `<div class="row"><button class="btn sm" id="tts" type="button" aria-pressed="false">Read this lesson aloud</button><span class="muted" style="font-size:.82rem">Uses your device's built-in voice</span></div>` : ""}
+      <article class="card prose" id="lessonbody">${l.body}</article>
       <section class="card stack"><h2>Explain it in your own words</h2><p class="muted" style="margin:0">Close the lesson in your head and write two or three sentences as if teaching a new colleague. Gaps you find here are exactly what to reread.</p>
         <textarea id="feyn" placeholder="Explain ${esc(l.title.toLowerCase())} in plain words…">${esc(st.feyn[l.id] || "")}</textarea></section>
       <section class="card stack"><div class="row"><h2>Quick quiz</h2><span class="spacer"></span>${q ? `<span class="chip ${q.s >= 2 ? "good" : "warn"}">Best: ${q.s}/${q.t}</span>` : ""}</div>
@@ -412,16 +461,16 @@
     return qs.map((q, n) => `<div class="q" data-n="${n}"><b>${n + 1}. ${esc(q.q)}</b>${q.o.map((o, k) => `<button type="button" class="opt" data-k="${k}" aria-pressed="false"><span class="k">${"ABCD"[k]}</span><span>${esc(o)}</span></button>`).join("")}<div class="why" hidden></div></div>`).join("");
   }
   function runQuiz(root, qs, onScore) {
-    const pick = {};
+    const pick = {}; const wrong = [];
     root.querySelectorAll(".q").forEach((qe) => qe.addEventListener("click", (e) => { const b = e.target.closest(".opt"); if (!b || qe.dataset.locked) return; pick[qe.dataset.n] = +b.dataset.k; qe.querySelectorAll(".opt").forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
     return {
       check() {
         if (Object.keys(pick).length < qs.length) { toast("Answer every question first"); return null; }
         let s = 0;
-        root.querySelectorAll(".q").forEach((qe) => { const n = +qe.dataset.n, q = qs[n]; qe.dataset.locked = 1; const ok = pick[n] === q.a; if (ok) s++;
+        root.querySelectorAll(".q").forEach((qe) => { const n = +qe.dataset.n, q = qs[n]; qe.dataset.locked = 1; const ok = pick[n] === q.a; if (ok) s++; else wrong.push(n);
           qe.querySelectorAll(".opt").forEach((o) => { const k = +o.dataset.k; if (k === q.a) o.classList.add("right"); else if (k === pick[n]) o.classList.add("wrong"); });
           const w = qe.querySelector(".why"); w.hidden = false; w.innerHTML = (ok ? "<strong style='color:var(--good)'>Correct.</strong> " : "<strong style='color:var(--bad)'>Not quite.</strong> ") + esc(q.why); });
-        onScore(s); return s;
+        onScore(s, wrong); return s;
       }
     };
   }
@@ -436,12 +485,13 @@
     const a = it.ref, isCap = it.type === "capstone", list = isCap ? a.milestones : a.steps, chk = st.checks[it.id] || {};
     const extra = isCap ? a.rubric : a.deliverables;
     const lab = C.labs.filter((l) => l.stage === it.sn);
-    return `<section class="card prose"><p style="font-size:1.02rem">${esc(a.brief)}</p>${isCap ? `<p class="muted">Capstones are the gate to the next stage. Expect to spread this over several sessions; tick milestones as you go and your progress is kept.</p>` : ""}
+    return `<section class="card prose"><p style="font-size:1.02rem">${esc(a.brief)}</p>${isCap ? `${LAB_WARN}<p class="muted">Capstones are the gate to the next stage. Expect to spread this over several sessions; tick milestones as you go and your progress is kept.</p>` : ""}
       ${lab.length ? `<p class="muted">Matching labs: ${lab.map((l) => `<a href="#labs">${esc(l.title)}</a>`).join(", ")}</p>` : ""}</section>
       ${a.interactive === "review" ? reviewHTML() : ""}
       <div class="grid g2"><section class="card stack"><h2>${isCap ? "Milestones" : "Steps"}</h2><div>${list.map((x, k) => checkRow(it.id, "m" + k, x, chk)).join("")}</div></section>
       <section class="card stack"><h2>${isCap ? "Self-assessment rubric" : "Deliverables"}</h2><div>${extra.map((x, k) => checkRow(it.id, "d" + k, x, chk)).join("")}</div>
       <p class="muted" style="font-size:.85rem;margin:0">Tick every line to complete this ${isCap ? "capstone" : "assignment"}.</p></section></div>
+      ${isCap ? `<section class="card stack"><h2>Proof of work</h2><p class="muted" style="margin:0">Paste a link to your GitHub repo, write-up or screenshots folder. It's required to complete the capstone, and it's what you will show employers.</p><label class="f" for="proof">Project link<input type="text" id="proof" inputmode="url" placeholder="https://github.com/you/iam-lab" value="${esc(st.proof[it.id] || "")}"></label></section>` : ""}
       <section class="card stack"><h2>${isCap ? "Project log" : "Your work"}</h2><p class="muted" style="margin:0">${esc(a.reflectPrompt || "Paste links to your repo, screenshots and what you learned. Saved on this device.")}</p><textarea id="reflect" style="min-height:160px">${esc(st.reflect[it.id] || "")}</textarea></section>
       <div class="row"><span class="spacer"></span><button class="btn gold" id="done-btn" ${isDone(it.id) || locked ? "disabled" : ""}>${isDone(it.id) ? "Completed" : isCap ? "Complete capstone +300 XP" : "Complete assignment +120 XP"}</button></div>`;
   }
@@ -464,8 +514,20 @@
     ta("#feyn", "feyn"); ta("#notes", "notes"); ta("#reflect", "reflect");
     if (it.type === "lesson") {
       v.querySelectorAll('[data-widget="jwt"]').forEach(mountJWT);
-      const qs = it.ref.quiz; const qz = runQuiz($("#quiz"), qs, (s) => {
+      v.querySelectorAll('[data-widget="awspolicy"]').forEach(mountAWS);
+      v.querySelectorAll('[data-widget="cawhatif"]').forEach(mountCA);
+      const tts = $("#tts"); if (tts) tts.addEventListener("click", () => {
+        try {
+          if (speechSynthesis.speaking) { speechSynthesis.cancel(); tts.textContent = "Read this lesson aloud"; return; }
+          const text = $("#lessonbody").innerText.replace(/\s+/g, " ");
+          const chunks = text.match(/[^.!?]+[.!?]*/g) || [text];
+          chunks.forEach((c, k) => { const u = new SpeechSynthesisUtterance(c); u.rate = 1; if (k === chunks.length - 1) u.onend = () => { tts.textContent = "Read this lesson aloud"; }; speechSynthesis.speak(u); });
+          tts.textContent = "Stop reading";
+        } catch (e) { toast("Read aloud isn't available in this browser"); }
+      });
+      const qs = it.ref.quiz; const qz = runQuiz($("#quiz"), qs, (s, wrong) => {
         const prev = st.quiz[it.id]; const first = !prev;
+        wrong.forEach((n) => addMistake(it.id, it.stage, n, qs[n])); if (wrong.length) toast(`${wrong.length} missed question${wrong.length > 1 ? "s" : ""} added to your flashcards`);
         if (!prev || s > prev.s) st.quiz[it.id] = { s, t: qs.length };
         bump("quiz"); if (s === qs.length && !(prev && prev.perfect)) { st.quiz[it.id].perfect = 1; addXP(20, "Perfect quiz"); }
         save(); $("#q-retry").hidden = false; $("#q-check").hidden = true;
@@ -476,10 +538,11 @@
       $("#q-retry").addEventListener("click", () => V.item(it.id));
       doneBtn.addEventListener("click", () => { complete(it.id, 50); V.item(it.id); });
     } else if (it.type === "checkpoint") {
-      const s = it.ref; const pool = []; s.lessons.forEach((l) => l.quiz.forEach((q) => pool.push(q)));
-      const qs = pool.map((q) => [Math.random(), q]).sort((a, b) => a[0] - b[0]).slice(0, 8).map((x) => x[1]);
+      const s = it.ref; const pool = []; s.lessons.forEach((l) => l.quiz.forEach((q, n) => pool.push({ q, l: l.id, n })));
+      const picked = pool.map((q) => [Math.random(), q]).sort((a, b) => a[0] - b[0]).slice(0, 8).map((x) => x[1]); const qs = picked.map((x) => x.q);
       $("#quiz").innerHTML = quizHTML(qs, "cq");
-      const qz = runQuiz($("#quiz"), qs, (sc) => { const prev = st.quiz[it.id]; if (!prev || sc > prev.s) st.quiz[it.id] = { s: sc, t: 8 }; bump("quiz"); save();
+      const qz = runQuiz($("#quiz"), qs, (sc, wrong) => { const prev = st.quiz[it.id]; if (!prev || sc > prev.s) st.quiz[it.id] = { s: sc, t: 8 }; bump("quiz");
+        wrong.forEach((k) => addMistake(picked[k].l, it.stage, picked[k].n, qs[k])); save();
         toast(sc >= 6 ? `<b>${sc}/8</b> Passed` : `<b>${sc}/8</b> Review the lessons marked wrong and try a new set`); if (sc >= 6 && !isDone(it.id) && !locked) doneBtn.disabled = false; $("#q-check").disabled = true; });
       $("#q-check").addEventListener("click", () => qz.check());
       $("#q-retry").addEventListener("click", () => V.item(it.id));
@@ -487,7 +550,9 @@
     } else {
       const chk = (st.checks[it.id] = st.checks[it.id] || {});
       const total = (it.type === "capstone" ? it.ref.milestones.length + it.ref.rubric.length : it.ref.steps.length + it.ref.deliverables.length);
-      const allTicked = () => Object.values(chk).filter(Boolean).length >= total;
+      const proofOk = () => it.type !== "capstone" || /^https?:\/\/\S+\.\S+/.test(st.proof[it.id] || "");
+      const allTicked = () => Object.values(chk).filter(Boolean).length >= total && proofOk();
+      const pf = $("#proof"); pf && pf.addEventListener("input", () => { st.proof[it.id] = pf.value.trim(); save(); if (!isDone(it.id) && !locked) doneBtn.disabled = !allTicked(); });
       v.querySelectorAll(".check input").forEach((cb) => cb.addEventListener("change", () => {
         if (it.ref.interactive === "review" && cb.dataset.k === "m2" && cb.checked && reviewScore() < 9) { cb.checked = false; toast("Submit the review with 9 or more correct first"); return; }
         chk[cb.dataset.k] = cb.checked; cb.closest(".check").classList.toggle("on", cb.checked); bump("task"); save();
@@ -536,6 +601,113 @@
     ta.value = SAMPLE; run();
   }
 
+  /* ----- practice simulators ----- */
+  function seg3(name, opts, val) { return `<div class="seg" data-name="${name}" role="group">${opts.map((o) => `<button type="button" data-v="${o[0]}" aria-pressed="${o[0] === val}">${esc(o[1])}</button>`).join("")}</div>`; }
+  function bindSegs(root, state, run) { root.querySelectorAll(".seg[data-name]").forEach((g) => g.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state[g.dataset.name] = b.dataset.v; g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); run(); })); run(); }
+  function mountAWS(el) {
+    const S = { scp: "allow", pb: "none", sp: "none", idp: "allow", rp: "none" };
+    const rows = [["scp", "Service control policy (Organizations)", [["allow", "Allows"], ["noallow", "No Allow"], ["deny", "Deny"]]],
+      ["pb", "Permissions boundary on the role", [["none", "Not set"], ["allow", "Allows"], ["noallow", "No Allow"]]],
+      ["sp", "Session policy", [["none", "Not set"], ["allow", "Allows"], ["noallow", "No Allow"]]],
+      ["idp", "Identity-based policy", [["none", "Nothing"], ["allow", "Allow"], ["deny", "Deny"]]],
+      ["rp", "Bucket (resource) policy", [["none", "Nothing"], ["allow", "Allow"], ["deny", "Deny"]]]];
+    el.innerHTML = `<div class="sim"><div class="row"><b>AWS policy evaluator</b><span class="spacer"></span><span class="chip mono">s3:DeleteObject · arn:aws:s3:::lumen-reports/*</span></div>
+      <p class="muted" style="margin:0;font-size:.88rem">Set what each policy layer says about this request from a role in the same account, then read how AWS decides.</p>
+      <div class="simgrid">${rows.map((r) => `<div class="simrow"><span>${r[1]}</span>${seg3(r[0], r[2], S[r[0]])}</div>`).join("")}</div><div data-out></div></div>`;
+    bindSegs(el, S, () => {
+      const steps = []; let res = null;
+      const deny = ["scp", "idp", "rp"].filter((k) => S[k] === "deny");
+      steps.push(["Start", "Every request starts as an implicit deny."]);
+      if (deny.length) { res = ["bad", "Denied"]; steps.push(["Explicit deny", `Found in: ${deny.map((k) => rows.find((r) => r[0] === k)[1]).join(", ")}. An explicit Deny always wins.`]); }
+      else steps.push(["Explicit deny", "None found, keep going."]);
+      if (!res) { if (S.scp !== "allow") { res = ["bad", "Denied"]; steps.push(["SCP", "The SCP has no Allow for this action, so it is filtered out for the whole account."]); } else steps.push(["SCP", "Allows the action."]); }
+      if (!res && S.pb !== "none") { if (S.pb !== "allow") { res = ["bad", "Denied"]; steps.push(["Boundary", "The permissions boundary doesn't include this action, so the role can never use it."]); } else steps.push(["Boundary", "Includes the action."]); }
+      if (!res && S.sp !== "none") { if (S.sp !== "allow") { res = ["bad", "Denied"]; steps.push(["Session policy", "The session policy narrows this session and doesn't include the action."]); } else steps.push(["Session policy", "Includes the action."]); }
+      if (!res) { if (S.idp === "allow" || S.rp === "allow") { res = ["good", "Allowed"]; steps.push(["Allow", `Granted by the ${S.idp === "allow" ? "identity-based policy" : "bucket policy"}. Filters passed, so the request succeeds.`]); } else { res = ["bad", "Denied"]; steps.push(["Allow", "No identity or resource policy allows it, so the implicit deny stands."]); } }
+      el.querySelector("[data-out]").innerHTML = `<div class="row"><span class="chip ${res[0]}" style="font-size:.85rem">${res[1]}</span></div><ol class="trace">${steps.map((x) => `<li><b>${esc(x[0])}:</b> ${esc(x[1])}</li>`).join("")}</ol><p class="muted" style="margin:0;font-size:.8rem">Simplified: cross-account access and some resource-policy edge cases with boundaries behave differently.</p>`;
+    });
+  }
+  function mountCA(el) {
+    const S = { who: "user", app: "m365", dev: "compliant", client: "browser", risk: "low", loc: "trusted" };
+    const rows = [["who", "Who", [["user", "Nurse"], ["admin", "Global admin"], ["bg", "Break-glass"]]], ["app", "App", [["m365", "Microsoft 365"], ["ehr", "EHR"], ["portal", "Azure portal"]]],
+      ["dev", "Device", [["compliant", "Compliant"], ["unmanaged", "Personal"]]], ["client", "Client", [["browser", "Browser/modern"], ["legacy", "Legacy auth"]]],
+      ["risk", "Sign-in risk", [["low", "Low"], ["high", "High"]]], ["loc", "Location", [["trusted", "Home country"], ["foreign", "Abroad"]]]];
+    const POL = [
+      ["CA01 Require MFA for all users", (s) => s.who !== "bg", (s) => ["grant", "MFA"]],
+      ["CA02 Block legacy authentication", (s) => s.who !== "bg" && s.client === "legacy", () => ["block"]],
+      ["CA03 Phishing-resistant MFA for admins and admin portals", (s) => s.who !== "bg" && (s.who === "admin" || s.app === "portal"), () => ["grant", "phishing-resistant MFA (passkey or security key)"]],
+      ["CA04 EHR requires a compliant device", (s) => s.who !== "bg" && s.app === "ehr", () => ["grant", "compliant device"]],
+      ["CA05 Block high-risk sign-ins", (s) => s.who !== "bg" && s.risk === "high", () => ["block"]],
+      ["CA06 Block EHR from outside the home country", (s) => s.who !== "bg" && s.app === "ehr" && s.loc === "foreign", () => ["block"]]];
+    el.innerHTML = `<div class="sim"><div class="row"><b>Conditional Access what-if</b><span class="spacer"></span><span class="chip">Lumen Clinic baseline</span></div>
+      <p class="muted" style="margin:0;font-size:.88rem">Pick a sign-in and see which policies apply and what the user must do.</p>
+      <div class="simgrid">${rows.map((r) => `<div class="simrow"><span>${r[1]}</span>${seg3(r[0], r[2], S[r[0]])}</div>`).join("")}</div><div data-out></div></div>`;
+    bindSegs(el, S, () => {
+      const hits = POL.filter((p) => p[1](S)); const outs = hits.map((p) => p[2](S));
+      const blocked = outs.some((o) => o[0] === "block"); let need = [...new Set(outs.filter((o) => o[0] === "grant").map((o) => o[1]))];
+      if (need.some((n) => n.startsWith("phishing"))) need = need.filter((n) => n !== "MFA");
+      let verdict;
+      if (S.who === "bg") verdict = ["warn", "Allowed, no policy applied", "Break-glass accounts are excluded so you can't lock yourself out. That's why every break-glass sign-in must raise an alert."];
+      else if (blocked) verdict = ["bad", "Blocked", "A block in any applying policy wins over every grant."];
+      else verdict = ["good", "Allowed after: " + need.join(" + "), "All grant controls from every applying policy must be satisfied together."];
+      if (S.dev === "unmanaged" && need.includes("compliant device") && !blocked) verdict = ["bad", "Blocked: device not compliant", "The EHR policy needs a compliant device and this one is personal."];
+      el.querySelector("[data-out]").innerHTML = `<div class="row"><span class="chip ${verdict[0]}" style="font-size:.85rem">${esc(verdict[1])}</span></div><p style="margin:0;font-size:.9rem">${esc(verdict[2])}</p>
+        <ul class="trace">${POL.map((p) => `<li style="${p[1](S) ? "" : "opacity:.5"}">${p[1](S) ? "Applies" : "Doesn't apply"}: ${esc(p[0])}</li>`).join("")}</ul>`;
+    });
+  }
+
+  /* ----- more (phone menu) ----- */
+  V.more = function () {
+    let html = topbar("More", "Everything in StoneIAM");
+    html += `<div class="stack" style="gap:8px">${NAV.filter((n) => !["today", "path", "review", "labs"].includes(n[0])).map(([k, n]) => `<a class="mitem" href="#${k}"><span class="ico" style="background:var(--accent-soft);color:var(--accent)"><span style="width:20px;height:20px;display:block">${I[k]}</span></span><span class="t"><b>${esc(n)}</b></span><span class="muted">›</span></a>`).join("")}</div>
+      <div class="row" style="gap:14px;font-size:.9rem"><a href="#privacy">Privacy Policy</a><a href="#terms">Terms of Use</a></div>`;
+    $("#view").innerHTML = html;
+  };
+
+  /* ----- interview drill ----- */
+  V.interview = function () {
+    const Q = X.interview; const ok = Q.filter((_, k) => st.iv[k]).length;
+    let html = topbar("Interview drill", `${ok} of ${Q.length} ready`);
+    html += `<p class="muted read" style="margin:0">Answer each question out loud first, then open the model answer and compare. Tick the ones you can answer without looking. Behavioural answers use STAR: situation, task, action, result.</p>`;
+    html += `<div class="seg" id="ivf" role="group" aria-label="Filter by stage"><button data-v="0" aria-pressed="true">All</button>${STAGES.map((s) => `<button data-v="${s.n}" aria-pressed="false">Stage ${s.n}</button>`).join("")}<button data-v="todo" aria-pressed="false">Not ready</button></div>`;
+    html += `<div class="stack" id="ivl" style="gap:8px">${Q.map((q, k) => `<details class="card iv" data-s="${q.s}" data-k="${k}" style="padding:14px 16px"><summary style="cursor:pointer;font-weight:600;display:flex;gap:10px;align-items:flex-start"><span class="chip" style="color:${COLORS["s" + q.s]}">S${q.s}</span><span style="flex:1">${esc(q.q)}</span>${st.iv[k] ? '<span class="chip good">Ready</span>' : ""}</summary>
+      <p style="margin:.8em 0">${esc(q.a)}</p><label class="check ${st.iv[k] ? "on" : ""}" style="padding-left:0"><input type="checkbox" data-iv="${k}" ${st.iv[k] ? "checked" : ""}><span>I can answer this without looking</span></label></details>`).join("")}</div>`;
+    $("#view").innerHTML = html;
+    $("#ivf").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; $("#ivf").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b)); const v = b.dataset.v;
+      $("#ivl").querySelectorAll(".iv").forEach((d) => { d.hidden = v === "todo" ? !!st.iv[d.dataset.k] : v !== "0" && d.dataset.s !== v; }); });
+    $("#ivl").querySelectorAll("input[data-iv]").forEach((cb) => cb.addEventListener("change", () => { st.iv[cb.dataset.iv] = cb.checked; if (cb.checked) { bump("interview"); st.xp += 5; } save(); renderChrome(); cb.closest(".check").classList.toggle("on", cb.checked); }));
+  };
+
+  /* ----- my notes ----- */
+  function notesMarkdown() {
+    const out = ["# My StoneIAM notes", "", "Exported " + fmt(today(), { year: "numeric", month: "long", day: "numeric" }), ""];
+    STAGES.forEach((s) => {
+      const parts = [];
+      stageItems(s.id).forEach((it) => { const f = st.feyn[it.id], n = st.notes[it.id], r = st.reflect[it.id], pr = st.proof[it.id];
+        if (f || n || r || pr) { parts.push("### " + (it.type === "lesson" ? it.short + " " : "") + it.title); if (f) parts.push("**In my own words:** " + f); if (n) parts.push("**Notes:** " + n); if (r) parts.push("**Work:** " + r); if (pr) parts.push("**Project link:** " + pr); parts.push(""); } });
+      if (parts.length) out.push("## Stage " + s.n + ": " + s.title, "", ...parts);
+    });
+    const logs = Object.keys(st.log).sort(); if (logs.length) { out.push("## Daily check-ins", ""); logs.forEach((d) => { const l = st.log[d]; out.push(`- ${d}: ${l.min} min, confidence ${l.conf}/5${l.note ? " — " + l.note : ""}`); }); }
+    return out.join("\n");
+  }
+  V.notes = function () {
+    const md = notesMarkdown(); const empty = md.split("\n").length <= 4;
+    let html = topbar("My notes", "Your revision sheet");
+    html += `<p class="muted read" style="margin:0">Everything you wrote, gathered in one place: your "explain it" answers, lesson notes, assignment work, project links and daily check-ins. Copy it into a document or your GitHub repo as a revision sheet.</p>`;
+    html += empty ? `<div class="card"><p style="margin:0">Nothing here yet. Write in the "Explain it in your own words" box at the end of each lesson and it will appear here.</p></div>`
+      : `<section class="card stack"><div class="cmd" style="flex-direction:column;align-items:stretch"><textarea id="nt" readonly class="mono" style="min-height:420px;font-size:.8rem">${esc(md)}</textarea><div class="row"><button class="btn primary" data-copy type="button">Copy as Markdown</button>${IN_FRAME ? "" : '<button class="btn" id="nt-dl" type="button">Download .md file</button>'}</div></div></section>`;
+    $("#view").innerHTML = html;
+    const dl = $("#nt-dl"); dl && dl.addEventListener("click", () => download("stoneiam-notes.md", md, "text/markdown"));
+  };
+  function download(name, text, type) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+  function icsText() {
+    const [h, m] = (st.remind || "19:00").split(":"); const d = (st.replan ? st.replan.date : st.start).replace(/-/g, "");
+    const by = st.days >= 7 ? "MO,TU,WE,TH,FR,SA,SU" : st.days === 6 ? "MO,TU,WE,TH,FR,SA" : "MO,TU,WE,TH,FR";
+    return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//StoneIAM//Study reminder//EN", "BEGIN:VEVENT", "UID:stoneiam-daily-" + d + "@stoneiam", "DTSTAMP:" + new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z",
+      `DTSTART:${d}T${h}${m}00`, `DURATION:PT${st.minutes}M`, `RRULE:FREQ=WEEKLY;BYDAY=${by}`, "SUMMARY:StoneIAM study session", `DESCRIPTION:${st.minutes} minutes: today's mission + flashcards + daily check-in.`,
+      "BEGIN:VALARM", "TRIGGER:-PT5M", "ACTION:DISPLAY", "DESCRIPTION:StoneIAM study session", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  }
+
   /* ----- flashcards ----- */
   let deck = null;
   V.review = function () {
@@ -581,15 +753,23 @@
   /* ----- labs ----- */
   V.labs = function () {
     let html = topbar("Hands-on labs", "Build it to know it");
-    html += `<p class="muted read" style="margin:0">Each lab is free or has a free tier. Never use real company data or production tenants. Ticked steps are saved on this device. Labs feed straight into the stage capstones.</p>`;
+    html += `<p class="muted read" style="margin:0">Each lab is free or has a free tier. Never use real company data or production tenants. Ticked steps are saved on this device. Labs feed straight into the stage capstones.</p>` + LAB_WARN;
     html += `<div class="grid g2">${C.labs.map((l) => { const ch = st.labs[l.id] || {}; const n = l.steps.filter((_, k) => ch[k]).length; const s = STAGES[l.stage - 1];
       return `<section class="card stack" style="border-top:4px solid ${COLORS[s.id]}"><div class="row"><span class="eyebrow">Stage ${l.stage}</span><span class="spacer"></span><span class="chip ${n === l.steps.length ? "good" : ""}">${n}/${l.steps.length}</span></div>
         <h2>${esc(l.title)}</h2><p class="muted" style="margin:0">${esc(l.what)}</p><div class="row"><span class="chip">${esc(l.time)}</span><span class="chip">${esc(l.cost)}</span></div>
-        <div>${l.steps.map((x, k) => `<label class="check ${ch[k] ? "on" : ""}"><input type="checkbox" data-lab="${l.id}" data-k="${k}" ${ch[k] ? "checked" : ""}><span>${/docker run|http:\/\/localhost|GET \/|POST \/|PATCH /.test(x) ? x.split(/(docker run.*$|http:\/\/localhost\S*)/).map((p, i) => i % 2 ? `<code>${esc(p)}</code>` : esc(p)).join("") : esc(x)}</span></label>`).join("")}</div>
+        <div>${l.steps.map((x, k) => { const m = x.match(/^(.*?):?\s*(docker run .*)$/); const txt = m ? m[1] : x;
+          return `<label class="check ${ch[k] ? "on" : ""}"><input type="checkbox" data-lab="${l.id}" data-k="${k}" ${ch[k] ? "checked" : ""}><span>${esc(txt).replace(/(https?:\/\/localhost\S*)/g, "<code>$1</code>")}</span></label>${m ? cmdBlock(m[2]) : ""}`; }).join("")}</div>
         <a class="lnk" href="${esc(l.link)}" target="_blank" rel="noopener"><b>Official guide</b><small>${esc(new URL(l.link).hostname)}</small></a></section>`; }).join("")}</div>`;
     $("#view").innerHTML = html;
     $("#view").querySelectorAll("input[data-lab]").forEach((cb) => cb.addEventListener("change", () => { const b = (st.labs[cb.dataset.lab] = st.labs[cb.dataset.lab] || {}); b[cb.dataset.k] = cb.checked; cb.closest(".check").classList.toggle("on", cb.checked); if (cb.checked) { bump("lab"); st.xp += 5; } save(); renderChrome(); }));
   };
+
+  const cmdBlock = (c) => `<div class="cmd"><pre>${esc(c)}</pre><button type="button" class="btn sm" data-copy>Copy</button></div>`;
+  function copyText(text, btn) {
+    const done = () => { if (btn) { const o = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = o), 1400); } };
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done, () => { toast("Select the text and press Ctrl+C or Cmd+C"); });
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-copy]"); if (!b) return; const pre = (b.closest(".cmd") || b.parentElement).querySelector("pre,textarea"); if (pre) copyText(pre.value || pre.textContent, b); });
 
   /* ----- certs ----- */
   V.certs = function () {
@@ -626,6 +806,10 @@
     html += `<section class="card stack"><h2>Back up or move your progress</h2><p class="muted" style="margin:0">Progress is stored in this browser only. Copy the backup code and keep it somewhere safe, or paste it into the app on another device.</p>
       <div class="grid g2"><div class="stack"><label class="f" for="bk-out">Backup code<textarea id="bk-out" readonly class="mono" style="font-size:.75rem"></textarea></label><button class="btn" id="bk-copy">Copy backup code</button></div>
       <div class="stack"><label class="f" for="bk-in">Restore from a code<textarea id="bk-in" class="mono" style="font-size:.75rem" placeholder="Paste a backup code here"></textarea></label><button class="btn" id="bk-load">Restore progress</button></div></div></section>`;
+    html += `<section class="card stack"><h2>Fell behind?</h2><p class="muted" style="margin:0">Rebuild the schedule from today. Finished lessons stay finished; only the remaining steps are spread over the days ahead at your current pace.</p><div class="row"><button class="btn" id="pl-replan">Replan from today</button>${st.replan ? `<span class="muted" style="font-size:.85rem">Last replanned ${fmt(st.replan.date)}</span>` : ""}</div></section>`;
+    html += `<section class="card stack"><h2>Daily reminder</h2><p class="muted" style="margin:0">Add a repeating study session to your calendar app (Google, Outlook, Apple) on your study days, with a 5-minute alert.</p>
+      <div class="row"><label class="f" for="rm-t" style="width:auto">Reminder time<input type="time" id="rm-t" value="${esc(st.remind || "19:00")}" style="width:auto"></label></div>
+      ${IN_FRAME ? `<p class="muted" style="margin:0;font-size:.88rem">Downloads don't work inside this preview. Open the app from its GitHub Pages address to download the calendar file, or copy the text below into a file named <code>stoneiam.ics</code>.</p><div class="cmd" style="flex-direction:column;align-items:stretch"><textarea id="ics" readonly class="mono" style="font-size:.72rem;min-height:120px">${esc(icsText())}</textarea><div class="row"><button class="btn" data-copy type="button">Copy calendar text</button></div></div>` : `<div class="row"><button class="btn primary" id="rm-dl">Download calendar reminder</button></div>`}</section>`;
     html += `<section class="card stack"><h2>Start over</h2><p class="muted" style="margin:0">Clears lessons, XP, flashcards, notes and check-ins on this device.</p><div class="row" id="rs"><button class="btn" id="rs-1" style="color:var(--bad)">Reset all progress</button></div></section>`;
     $("#view").innerHTML = html;
     const drawSch = () => { const sch = schedule(); $("#pl-est").textContent = `${sch.length} study days. Planned finish: ${fmt(sch[sch.length - 1].date, { weekday: "long", month: "long", day: "numeric", year: "numeric" })}. Total course time about ${Math.round(TOTAL_MIN / 60)} hours.`;
@@ -635,6 +819,9 @@
     $("#bk-out").value = code;
     $("#bk-copy").addEventListener("click", () => { const t = $("#bk-out"); (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(() => toast("Backup code copied"), () => { t.focus(); t.select(); toast("Selected. Press Ctrl+C or Cmd+C to copy."); }); });
     $("#bk-load").addEventListener("click", () => { try { const o = JSON.parse(decodeURIComponent(escape(atob($("#bk-in").value.trim())))); if (!o || typeof o.done !== "object") throw 0; st = Object.assign(blank(), o); save(); renderChrome(); toast("Progress restored"); location.hash = "today"; } catch (e) { toast("That code is not a valid StoneIAM backup. Copy the whole code and try again."); } });
+    $("#pl-replan").addEventListener("click", () => { replan(); V.plan(); });
+    $("#rm-t").addEventListener("change", () => { st.remind = $("#rm-t").value || "19:00"; save(); const ta = $("#ics"); if (ta) ta.value = icsText(); });
+    const rdl = $("#rm-dl"); rdl && rdl.addEventListener("click", () => download("stoneiam-reminder.ics", icsText(), "text/calendar"));
     $("#rs-1").addEventListener("click", () => { $("#rs").innerHTML = `<span>This cannot be undone.</span><button class="btn" id="rs-2" style="background:var(--bad);color:#fff;border-color:var(--bad)">Yes, erase everything</button><button class="btn" id="rs-x">Cancel</button>`;
       $("#rs-2").addEventListener("click", () => { st = blank(); save(); renderChrome(); toast("Progress reset"); location.hash = "today"; }); $("#rs-x").addEventListener("click", V.plan); });
   };
@@ -642,11 +829,24 @@
   /* ----- sources ----- */
   V.sources = function () {
     let html = topbar("Sources & further reading", "Cited, not copied");
-    html += `<p class="muted read" style="margin:0">The lessons in this app are original writing. These are the roadmap sources you started from, plus the primary standards worth reading as you go deeper.</p>`;
+    html += `<p class="muted read" style="margin:0">The lessons in this app are original writing. Linked pages are third-party sites we don't control. These are the roadmap sources you started from, plus the primary standards worth reading as you go deeper.</p>`;
     html += `<section class="stack"><h2>Your roadmap sources</h2><div class="grid g2">${C.sources.map((s) => `<a class="lnk" href="${esc(s.u)}" target="_blank" rel="noopener"><b>${esc(s.t)}</b><small>${esc(s.d)} · ${esc(new URL(s.u).hostname.replace("www.", ""))}</small></a>`).join("")}</div></section>`;
+    html += `<section class="card stack"><h2>Privacy and trademarks</h2><p style="margin:0">Your progress, notes and check-ins are stored only in this browser on this device and are never sent to us. Our host, Netlify, sees standard request logs (such as your IP address) when your browser loads the app. There are no accounts, cookies, analytics or ads. Read the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Use</a>.</p>
+      <p class="muted" style="margin:0">StoneIAM is an independent study tool. It is not affiliated with or endorsed by CompTIA, Microsoft, Okta, CyberArk, SailPoint, IDPro, AWS, Google or any other vendor named here. Product and certification names are trademarks of their owners.</p></section>`;
     html += `<section class="stack"><h2>Standards and specifications</h2><div class="grid g3">${C.standards.map((s) => `<a class="lnk" href="${esc(s.u)}" target="_blank" rel="noopener"><b>${esc(s.t)}</b><small>${esc(new URL(s.u).hostname)}</small></a>`).join("")}</div></section>`;
     $("#view").innerHTML = html;
   };
+
+  /* ----- legal pages ----- */
+  const L = window.IAM_LEGAL || null;
+  function legalView(title, html) {
+    let out = topbar(title, "Last updated " + (L ? L.updated : ""));
+    out += `<article class="card prose">${html}</article><p class="muted" style="margin:0;font-size:.85rem">See also: <a href="#privacy">Privacy Policy</a> · <a href="#terms">Terms of Use</a> · <a href="#sources">Sources</a></p>`;
+    $("#view").innerHTML = out;
+  }
+  V.privacy = () => legalView("Privacy Policy", L ? L.privacy : "<p>Privacy policy unavailable.</p>");
+  V.terms = () => legalView("Terms of Use", L ? L.terms : "<p>Terms unavailable.</p>");
+  const LAB_WARN = `<div class="callout" style="margin:0"><strong>Before you start a lab:</strong> use your own free or trial accounts, set a billing alert and delete what you create when you finish. Cloud providers can charge your card if you go past free limits. Never practise on an employer's or client's systems, or with real personal data, without written permission. See the <a href="#terms">Terms of Use</a>.</div>`;
 
   /* ---------------- router ---------------- */
   function route() {
@@ -658,8 +858,11 @@
     else if (V[h]) V[h]();
     else V.today();
     const v = $("#view"); animateBars(v);
+    v.insertAdjacentHTML("beforeend", `<footer class="foot muted"><a href="#privacy">Privacy</a><a href="#terms">Terms</a><a href="#sources">Sources</a><span>Independent study tool, not affiliated with any vendor named. Progress stays on this device.</span></footer>`);
     if (!h.startsWith("item-")) window.scrollTo(0, 0);
   }
   window.addEventListener("hashchange", route);
+  applyTheme();
+  if (!IN_FRAME && "serviceWorker" in navigator && location.protocol === "https:") { try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) { } }
   route();
 })();

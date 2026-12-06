@@ -1,0 +1,13 @@
+{
+  "name": "StoneIAM Academy",
+  "short_name": "StoneIAM",
+  "description": "Daily-paced Identity and Access Management course.",
+  "start_url": "./#today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF1F5",
+  "theme_color": "#0C7C77",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
