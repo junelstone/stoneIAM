@@ -39,5 +39,9 @@ Each stage has: full lessons (with key-point preview, "explain it" box, notes an
 - `app.js`: app logic (routing, pace, flashcards, path animation, storage)
 - `extras.js`: interview drill question bank
 - `sw.js`, `manifest.webmanifest`, `icon.svg`: offline support and install as an app
+- `legal.js`: Privacy Policy and Terms of Use shown in the app (#privacy, #terms)
+- `fonts/`: self-hosted fonts (SIL Open Font License), so no visitor data goes to a font service
+- `_headers`: Netlify security headers and Content Security Policy
+- `LICENSE`: content licence and trademark notice
 
 Lesson text is original. Roadmap sources are cited in the app's **Sources** tab and as further reading on each stage.
